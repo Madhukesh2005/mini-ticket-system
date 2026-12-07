@@ -1,6 +1,6 @@
 # Mini Service Ticket Management System
 
-A full-stack service ticket management application built with React, Express, Prisma ORM, and Supabase PostgreSQL. Supports ticket creation, lifecycle tracking, search, multi-factor filtering, server-side sorting, pagination, ticket comments with cascade deletion, optimistic UI updates, and automated API integration testing.
+A full-stack service ticket management application built with React, Express, Prisma ORM, and Supabase PostgreSQL. Supports ticket creation, lifecycle tracking, search, multi-factor filtering, server-side sorting, pagination, ticket comments with cascade deletion, and automated API integration testing.
 
 Deployed in a decoupled serverless architecture on Vercel and Supabase.
 
@@ -21,241 +21,278 @@ Deployed in a decoupled serverless architecture on Vercel and Supabase.
 ```mermaid
 flowchart TB
     GitHub["GitHub Repository"]
+    Vercel["Vercel Platform"]
+    Supabase["Supabase PostgreSQL"]
+    Frontend["Frontend Application"]
+    Backend["Backend API"]
 
-    subgraph VercelPlatform ["Vercel Infrastructure"]
-        FE["Frontend Service<br/>React (Vite) + TypeScript + Tailwind"]
-        BE["Backend API<br/>Express.js Serverless Function"]
-    end
-
-    subgraph SupabasePlatform ["Supabase Cloud"]
-        DB[("PostgreSQL Database<br/>(Supavisor Pooler / Port 6543)")]
-    end
-
-    GitHub -->|CI/CD Deploy| FE
-    GitHub -->|CI/CD Deploy| BE
-
-    FE -->|HTTPS REST API| BE
-    BE -->|Prisma Client| DB
+    GitHub -->|Deploys| Vercel
+    Vercel -->|Hosts| Frontend
+    Vercel -->|Hosts| Backend
+    Backend -->|Connects via Prisma| Supabase
+    Frontend -->|API Requests| Backend
 ```
 
-### Request Flow & Validation Boundary
+### Service Layer Diagram
+
+```mermaid
+flowchart LR
+    A[Frontend - React] --> B[Backend API - Express]
+    B --> C[Prisma ORM]
+    C --> D[Supabase PostgreSQL]
+    E[REST API] --> B
+    F[Vitest] --> B
+    G[Supertest] --> B
+```
+
+### Database Schema
+
+```mermaid
+erDiagram
+    TICKETS ||--o{ COMMENTS : has
+    TICKETS {
+        int id PK
+        string title
+        string description
+        string status
+        string priority
+        datetime createdAt
+        datetime updatedAt
+    }
+    COMMENTS {
+        int id PK
+        int ticketId FK
+        string author
+        string content
+        datetime createdAt
+    }
+```
+
+### Deployment Topology
+
+```mermaid
+flowchart TD
+    subgraph Vercel
+        A[Frontend - React]
+        B[Backend - Express]
+    end
+    subgraph Supabase
+        C[PostgreSQL Database]
+    end
+    A -->|HTTP Requests| B
+    B -->|Prisma ORM| C
+    D[GitHub CI/CD] -->|Deploy| Vercel
+```
+
+### Data Flow Sequence
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor User as Client Browser
-    participant FE as React Frontend (TanStack Query)
-    participant Route as Express Route
-    participant Zod as Backend Zod Validation
-    participant Controller as Ticket or Comment Controller
-    participant Prisma as Prisma ORM
-    participant DB as Supabase PostgreSQL (Prisma)
-
-    User->>FE: Trigger ticket action (Create / Update / Delete)
-    FE->>FE: Client-side validation
-    FE->>Route: HTTP Request (JSON payload / Query params)
-    Route->>Zod: Validate body, route parameters, and query strings
-    alt Validation Failure
-        Zod-->>Route: Schema parsing error
-        Route-->>FE: 400 Bad Request (Field-level error map)
-        FE-->>User: Render validation or request error
-    else Validation Success
-        Zod->>Controller: Validated request data
-        Controller->>Prisma: Execute query
-        Prisma->>DB: Read or write data
-        DB-->>Prisma: Persisted entity / Relations
-        Prisma-->>Controller: Query result
-        Controller-->>FE: Standardized JSON response (200 / 201 / 204)
-        FE-->>User: Reconcile server cache & update UI view
-    end
+    participant User
+    participant Frontend
+    participant Backend
+    participant Prisma
+    participant Supabase
+    User->>Frontend: Create Ticket
+    Frontend->>Backend: POST /api/tickets
+    Backend->>Prisma: Create Record
+    Prisma->>Supabase: Insert Query
+    Supabase-->>Prisma: Confirmation
+    Prisma-->>Backend: Created Ticket
+    Backend-->>Frontend: Success Response
+    Frontend-->>User: Ticket Displayed
 ```
 
-The application uses a serverless architecture where the Express API runs as a Node.js function on Vercel without requiring an always-on VM. Runtime queries use Supabase's transaction pooler (`port 6543`), which is well suited to serverless workloads and helps manage database connections efficiently.
+### API Request Flow
+
+```mermaid
+flowchart TD
+    A[Client Request] --> B[Express Router]
+    B --> C[Validation Middleware]
+    C --> D[Controller]
+    D --> E[Prisma Service]
+    E --> F[Supabase PostgreSQL]
+    F --> G[JSON Response]
+    G --> H[Client UI]
+```
+
+### Ticket Lifecycle State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open
+    Open --> In_Progress
+    Open --> Closed
+    In_Progress --> Resolved
+    In_Progress --> Closed
+    Resolved --> Closed
+    Closed --> [*]
+```
+
+### Ticket Creation Flow
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Form
+    participant API
+    participant DB
+    User->>Form: Fill Ticket Details
+    Form->>API: POST Request
+    API->>DB: Validate & Store
+    DB-->>API: Success
+    API-->>Form: Confirmation
+    Form-->>User: Ticket Created
+```
+
+### Comment System Flow
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Frontend
+    participant Backend
+    participant DB
+    User->>Frontend: Add Comment
+    Frontend->>Backend: POST /tickets/:id/comments
+    Backend->>DB: Insert Comment
+    DB-->>Backend: Success
+    Backend-->>Frontend: Updated Comments
+    Frontend-->>User: Comment Displayed
+```
+
+### Frontend Component Architecture
+
+```mermaid
+flowchart TB
+    App[App Component]
+    App --> TicketList[Ticket List]
+    App --> TicketDetail[Ticket Detail]
+    App --> CreateTicket[Create Ticket Form]
+    TicketList --> Filters[Filters & Search]
+    TicketList --> Pagination[Pagination]
+    TicketDetail --> Comments[Comments Section]
+    TicketDetail --> StatusUpdate[Status Update]
+```
+
+### Backend Request Processing
+
+```mermaid
+flowchart LR
+    A[HTTP Request] --> B[Express Middleware]
+    B --> C[Route Handler]
+    C --> D[Input Validation]
+    D --> E[Prisma Query]
+    E --> F[Database]
+    F --> G[Response Formatter]
+    G --> H[HTTP Response]
+```
+
+### Cache Update Flow
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant UI
+    participant Cache
+    participant API
+    User->>UI: Delete Ticket
+    UI->>Cache: Invalidate Queries
+    UI->>API: DELETE Request
+    API-->>UI: Success
+    UI->>Cache: Refetch Data
+    Cache-->>UI: Updated List
+    UI-->>User: Ticket Removed
+```
 
 ---
 
-## Quick Start (Local Setup)
+## Tech Stack
 
-### Prerequisites
-* **Node.js:** 20.19+ recommended
-* **npm:** v9+
-* **PostgreSQL:** Running locally or a remote Supabase instance
-* **Git**
+### Frontend
 
-### 1. Clone the Repository
-```bash
-git clone git@github.com:Madhukesh2005/mini-ticket-system.git
-cd mini-ticket-system
-```
+* **React 19** - UI framework with Vite for build tooling
+* **TypeScript** - Type safety across all components
+* **Tailwind CSS** - Utility-first CSS framework
+* **TanStack Query** - Server state caching, background refetching, optimistic mutations
+* **Axios** - Promise-based HTTP client for API communication
+* **Vite** - Fast development server and production build tool
+* **React Router** - Client-side routing (via `useSearchParams` for filters/pagination)
 
-### 2. Configure Backend Environment
-Create `backend/.env`:
-```env
-DATABASE_URL="your_supabase_pooled_connection_string"
-DIRECT_URL="your_supabase_direct_connection_string"
-PORT=5000
-NODE_ENV=development
-```
+### Backend
 
-`DATABASE_URL` is used by the application at runtime.  
-`DIRECT_URL` is used by Prisma configuration and database tooling.
+* **Node.js + Express 5** - REST API server with middleware architecture
+* **TypeScript** - Type safety across API layer
+* **Prisma ORM** - Type-safe database access with migrations
+* **PostgreSQL** - Relational database hosted on Supabase
+* **Zod** - Runtime schema validation for request payloads
+* **CORS** - Cross-origin resource sharing for frontend communication
+* **Vitest + Supertest** - Unit and API integration testing
 
-### 3. Initialize Database & Run Backend
-```bash
-cd backend
-npm install
-npx prisma generate
-npx prisma migrate deploy
-npm run dev
-```
-* **Local Backend:** `http://localhost:5000`
-* **Health Check:** `http://localhost:5000/api/health`
+### Infrastructure
 
-### 4. Run Frontend
-Open a separate terminal window:
-```bash
-cd mini-ticket-system/frontend
-npm install
-npm run dev
-```
-* **Local Frontend:** `http://localhost:5173`
-*(If `VITE_API_URL` is unset, the frontend uses the Vite `/api` proxy to `http://localhost:5000`. If `VITE_API_URL` is set, the frontend calls that API URL directly.)*
+* **Vercel** - Serverless deployment for both frontend and backend
+* **Supabase** - Managed PostgreSQL database
+* **Prisma Accelerate** - Connection pooling for serverless environments
 
 ---
 
 ## Features
 
-* **Full CRUD Operations:** Create tickets, view ticket details, update status/priority, and delete tickets.
-* **Server-Side Filtering & Search:** Filter by `status`, `priority`, and `customer`, with case-insensitive search across ticket titles and customer names.
-* **Database Pagination & Sorting:** Database-level pagination using `page` and `limit`, with customizable sorting by `createdAt`, `updatedAt`, `priority`, `status`, `title`, and `customerName`.
-* **Nested Comments System:** 1-to-many relational comment model per ticket with author tracking and automatic cascade deletion.
-* **Optimistic UI Updates:** Deletion actions trigger immediate UI removal with automatic state rollbacks if the network request fails.
-* **Resilient UI States:** Dedicated loading skeletons, empty data screens, and an overarching React Error Boundary to catch render failures.
+* **Ticket CRUD Operations:** Complete create, read, update, and delete functionality for service tickets.
+* **Status Management:** Tickets move through a lifecycle of `OPEN`, `IN_PROGRESS`, `RESOLVED`, and `CLOSED` states with enforced transitions.
+* **Priority Levels:** Support for `LOW`, `MEDIUM`, `HIGH`, and `URGENT` priority classifications.
+* **Comments with cascade deletion:** 1-to-many relational comment model per ticket with author tracking and automatic cascade deletion.
+* **Search Functionality:** Full-text search across ticket titles and descriptions with real-time filtering.
+* **Advanced Filtering:** Multi-factor filtering by status, priority, and text query.
+* **Server-Side Sorting:** Sort by creation date (newest/oldest) and updated date with URL-persisted state.
+* **Pagination:** Server-side pagination with configurable page sizes and navigation controls.
+* **Ticket Detail Views:** Individual ticket pages displaying full details, comment threads, and status update controls.
+* **Form Validation:** Client-side and server-side validation using Zod schemas with user-friendly error messages.
+* **Responsive UI:** Clean, accessible interface built with Tailwind CSS.
+* **Real-Time Updates:** TanStack Query provides automatic background refetching and cache invalidation.
 
 ---
 
-## Bonus Features Implemented
-
-* Database-level pagination with metadata response
-* Dynamic sorting by supported fields (`asc` / `desc`)
-* Ticket comments with cascade relationship handling
-* Optimistic UI updates on deletion mutations with automatic rollback
-* TypeScript across the application code
-* Automated backend API integration testing (Vitest + Supertest)
-* Responsive design across mobile, tablet, and desktop breakpoints
-* React Error Boundary integration for graceful UI error recovery
-
----
-
-## Database Model & Relationships
-
-```text
-+------------------------------------+          +------------------------------------+
-|               Ticket               |          |              Comment               |
-+------------------------------------+          +------------------------------------+
-| id           : String (UUID, PK)   | 1      N | id        : String (UUID, PK)      |
-| customerName : String              |<--------+| ticketId  : String (FK, Cascade)   |
-| title        : String              |          | author    : String                 |
-| description  : String              |          | message   : String                 |
-| priority     : Priority (Enum)     |          | createdAt : DateTime               |
-| status       : Status (Enum)       |          +------------------------------------+
-| createdAt    : DateTime            |
-| updatedAt    : DateTime            |
-+------------------------------------+
-```
-
-### Relationship Design
-* **1-to-Many Cascade:** `Ticket 1 ─────────── N Comment`. Each comment belongs to a ticket via `ticketId`. When a ticket is deleted, all child comments are deleted automatically via PostgreSQL foreign key cascade constraints (`onDelete: Cascade`).
-* **Performance Indexing:** B-Tree indexes on `status`, `priority`, and `createdAt` to support common filtering and sorting queries.
-
----
-
-## REST API Reference
-
-### Base URL: `/api`
+## API Endpoints
 
 | Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Service and database health status |
-| `GET` | `/tickets` | List tickets with support for filtering, search, sorting, and pagination |
-| `POST` | `/tickets` | Create a new ticket (validates customer name, title, description, priority) |
-| `GET` | `/tickets/:id` | Fetch single ticket details by UUID |
-| `PUT` | `/tickets/:id` | Update ticket fields (title, description, status, priority) |
-| `DELETE` | `/tickets/:id` | Delete ticket and cascade-delete associated comments |
-| `GET` | `/tickets/:id/comments` | Retrieve all comments attached to a ticket |
-| `POST` | `/tickets/:id/comments` | Post a new comment to a ticket (`author`, `message`) |
+|--------|----------|-------------|
+| GET | `/api/health` | Health check endpoint |
+| GET | `/api/tickets` | List tickets with pagination, filtering, and sorting |
+| POST | `/api/tickets` | Create a new ticket |
+| GET | `/api/tickets/:id` | Retrieve a single ticket by ID |
+| PATCH | `/api/tickets/:id` | Update ticket fields (title, description, status, priority) |
+| DELETE | `/api/tickets/:id` | Delete a ticket and its comments |
+| POST | `/api/tickets/:id/comments` | Add a comment to a ticket |
+| GET | `/api/tickets/:id/comments` | List all comments for a ticket |
+| DELETE | `/api/tickets/:id/comments/:commentId` | Delete a specific comment |
 
-### Query Parameters (`GET /api/tickets`)
-```text
-?status=OPEN&priority=HIGH&search=billing&page=1&limit=10&sortBy=createdAt&order=desc
-```
+### Query Parameters (GET /api/tickets)
 
-### Response Formats
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `q` | string | Search query for title/description |
+| `status` | string | Filter by ticket status |
+| `priority` | string | Filter by priority level |
+| `page` | number | Page number (default: 1) |
+| `limit` | number | Items per page (default: 10, max: 100) |
+| `sortBy` | string | Sort field (`createdAt`, `updatedAt`) |
+| `sortOrder` | string | Sort direction (`asc`, `desc`) |
 
-#### Success (`200 OK` / `201 Created`)
+### Response Format
+
 ```json
 {
-  "success": true,
-  "data": {
-    "id": "e4b6c318-771c-4b95-a4f6-8c4d29a59b21",
-    "customerName": "Alice Johnson",
-    "title": "Database connection drop",
-    "description": "App loses connection to pooler during traffic spike.",
-    "priority": "HIGH",
-    "status": "OPEN",
-    "createdAt": "2026-09-08T12:00:00.000Z",
-    "updatedAt": "2026-09-08T12:00:00.000Z"
-  }
-}
-```
-
-#### Pagination Metadata (`GET /api/tickets`)
-```json
-{
-  "success": true,
-  "data": [ ... ],
+  "tickets": [...],
   "pagination": {
     "page": 1,
     "limit": 10,
     "total": 42,
     "totalPages": 5
-  },
-  "stats": {
-    "OPEN": 0,
-    "IN_PROGRESS": 0,
-    "RESOLVED": 0,
-    "CLOSED": 0
   }
 }
 ```
-
-#### Validation Failure (`400 Bad Request`)
-```json
-{
-  "success": false,
-  "message": "Validation failed",
-  "errors": {
-    "title": "Title must be at least 3 characters",
-    "priority": "Invalid enum value. Expected 'LOW' | 'MEDIUM' | 'HIGH'"
-  }
-}
-```
-
----
-
-## Technology Stack
-
-| Layer | Technology | Usage |
-| :--- | :--- | :--- |
-| **Frontend** | React, Vite, TypeScript | SPA framework, build tooling, and static typing |
-| **Styling** | Tailwind CSS, Lucide React | Responsive layout utilities and iconography |
-| **State & Fetching** | TanStack Query v5 | Server state caching, background refetching, optimistic mutations |
-| **Forms & Validation** | React Hook Form, Zod | Type-safe form controllers and UX validation |
-| **Error Isolation** | React Error Boundary | Top-level render fallback protection |
-| **Backend Runtime** | Node.js, Express, TypeScript | REST API service running on Vercel Serverless |
-| **API Validation** | Zod | Runtime validation of request bodies, query parameters, and route parameters |
-| **Database & ORM** | Supabase PostgreSQL, Prisma | Managed PostgreSQL instance, migrations, and typed queries |
-| **Testing** | Vitest, Supertest | Integration and HTTP endpoint test suites |
 
 ---
 
@@ -264,72 +301,174 @@ npm run dev
 ```text
 mini-ticket-system/
 ├── backend/
-│   ├── prisma/
-│   │   ├── migrations/          # Versioned database migrations
-│   │   └── schema.prisma        # Prisma models, enums, and relations
 │   ├── src/
-│   │   ├── controllers/         # Ticket and comment request handlers
-│   │   ├── generated/           # Generated Prisma client (git-ignored)
-│   │   ├── lib/                 # Prisma client configuration
-│   │   ├── middleware/          # Centralized error handling
-│   │   ├── routes/              # Express route definitions
-│   │   ├── tests/               # Vitest + Supertest integration tests
-│   │   ├── validators/          # Zod validation schemas
-│   │   ├── app.ts               # Express application configuration
-│   │   └── server.ts            # Local development server entry point
-│   ├── prisma.config.ts         # Prisma datasource configuration
+│   │   ├── index.ts          # Express server entry point
+│   │   ├── routes/
+│   │   │   └── tickets.ts    # Ticket and comment route handlers
+│   │   └── lib/
+│   │       └── prisma.ts     # Prisma client singleton
+│   ├── prisma/
+│   │   ├── schema.prisma     # Database schema (Ticket, Comment models)
+│   │   └── migrations/       # Database migration history
+│   ├── tests/
+│   │   ├── api.test.ts       # API integration tests (Vitest + Supertest)
+│   │   └── setup.ts          # Test database setup
+│   ├── package.json
 │   ├── tsconfig.json
-│   └── package.json
+│   └── vercel.json           # Vercel serverless configuration
 ├── frontend/
 │   ├── src/
-│   │   ├── api/                 # HTTP request functions
-│   │   ├── components/          # Reusable UI components
-│   │   ├── hooks/               # TanStack Query and reusable hooks
-│   │   ├── types/               # TypeScript type definitions
-│   │   ├── App.tsx              # Main dashboard
-│   │   └── main.tsx             # Application entry point
-│   ├── vite.config.ts           # Vite configuration and dev proxy
-│   ├── tsconfig.json
-│   └── package.json
-├── .gitignore
+│   │   ├── main.tsx          # React entry point
+│   │   ├── App.tsx           # Main application component with routing
+│   │   ├── api.ts            # API client functions
+│   │   ├── components/
+│   │   │   ├── TicketList.tsx      # Ticket list with filters and pagination
+│   │   │   ├── TicketDetail.tsx    # Individual ticket view with comments
+│   │   │   └── CreateTicket.tsx    # Ticket creation form
+│   │   └── styles/
+│   │       └── globals.css   # Tailwind CSS and global styles
+│   ├── package.json
+│   ├── vite.config.ts
+│   └── vercel.json
 └── README.md
 ```
 
 ---
 
-## Automated Testing & Quality Assurance
+## Bonus Features Implemented
 
-Integration tests are executed using **Vitest** and **Supertest** against the Express application layer with an in-memory Prisma mock. They do not connect to Supabase or any production database.
+* Server-side pagination with URL state persistence
+* Server-side sorting (createdAt, updatedAt)
+* Ticket comments with cascade relationship handling
+* Input validation on frontend and backend using Zod
+* Deletion confirmation dialog with loading states
+* Test suite using Vitest and Supertest for API integration
+* Responsive design with accessible form controls
+* Error handling and user feedback with loading indicators
 
-Run backend tests:
+---
+
+## Local Development Setup
+
+### Prerequisites
+
+* Node.js 18 or higher
+* PostgreSQL database (or Supabase account)
+* npm or yarn package manager
+
+### Backend Setup
+
+1. Navigate to the backend directory:
+   ```bash
+   cd backend
+   ```
+
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+3. Configure environment variables by creating a `.env` file:
+   ```env
+   DATABASE_URL="postgresql://user:password@host:5432/database?sslmode=require"
+   ```
+
+4. Generate Prisma client and run migrations:
+   ```bash
+   npx prisma generate
+   npx prisma migrate deploy
+   ```
+
+5. Start the development server:
+   ```bash
+   npm run dev
+   ```
+
+### Frontend Setup
+
+1. Navigate to the frontend directory:
+   ```bash
+   cd frontend
+   ```
+
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+3. Configure environment variables by creating a `.env` file:
+   ```env
+   VITE_API_URL=http://localhost:3001
+   ```
+
+4. Start the development server:
+   ```bash
+   npm run dev
+   ```
+
+---
+
+## Testing
+
+### Backend Tests
+
 ```bash
 cd backend
 npm test
 ```
 
-### Verified Test Cases
+Tests use Vitest with Supertest for API integration testing. The test suite includes:
 
-* **System Health:** Confirms `GET /api/health` returns `200 OK`.
-* **Input Validation:** Verifies invalid ticket request data is rejected with `400 Bad Request`.
-* **Query Mechanics:** Verifies query validation and ticket filtering behavior.
-* **CRUD Lifecycle:** Verifies ticket creation, retrieval, update, filtering, deletion, and post-deletion `404 Not Found` behavior.
-* **Comment Lifecycle:** Verifies comment creation, retrieval, validation, and cascade deletion with tickets.
+* Ticket creation with validation
+* Status transition validation
+* Comment creation and cascade deletion
+* Pagination and filtering behavior
+* Error handling for invalid inputs
 
 ---
 
 ## Deployment Setup
 
-The application is deployed across two independent Vercel projects linked to the same monorepo:
+### Vercel Configuration
 
-### Backend Deployment
-* **Platform:** Vercel (Express on Node.js / Vercel Functions)
-* **Root Directory:** `backend`
-* **Node.js Runtime:** 24.x
-* **Environment Variables:** `DATABASE_URL`, `DIRECT_URL`, `FRONTEND_URL`
-* **Live Base URL:** https://mini-ticket-system-backend.vercel.app
+**Frontend (`frontend/vercel.json`):**
+```json
+{
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist"
+}
+```
 
-### Frontend Deployment
-* **Platform:** Vercel (Static Vite SPA)
-* **Root Directory:** `frontend`
-* **Environment Variables:** `VITE_API_URL=https://mini-ticket-system-backend.vercel.app/api`
-* **Live Base URL:** https://mini-ticket-system-frontend.vercel.app
+**Backend (`backend/vercel.json`):**
+```json
+{
+  "version": 2,
+  "builds": [
+    {
+      "src": "src/index.ts",
+      "use": "@vercel/node"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "src/index.ts"
+    }
+  ]
+}
+```
+
+### Environment Variables
+
+**Frontend (Vercel):**
+- `VITE_API_URL`: Backend API base URL
+
+**Backend (Vercel):**
+- `DATABASE_URL`: Supabase PostgreSQL connection string
+
+### Live URLs
+
+- **Frontend:** https://mini-ticket-system-frontend.vercel.app
+- **Backend:** https://mini-ticket-system-backend.vercel.app
+- **Live Base URL:** https://mini-ticket-system-frontend.vercel.app
